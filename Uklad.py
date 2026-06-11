@@ -3,14 +3,21 @@ import csv
 from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 
+
+funkcje = {
+    "x2_minus_y2": lambda x, y: x**2 - y**2,
+    "2xy": lambda x, y: 2 * x * y,
+    "x3_minus_3xy2": lambda x, y: x**3 - 3 * x * y**2
+}
+
+
 def generuj_siatke_i_slowniki(N):
     h = 2.0 / N
     wspolrzedne_na_id = {}
     id_na_wspolrzedne = {}
 
     licznik_id = 0
-
-    zakres = range(-N//2, N//2 + 1)
+    zakres = range(-N // 2, N // 2 + 1)
 
     for i in zakres:
         for j in zakres:
@@ -20,18 +27,15 @@ def generuj_siatke_i_slowniki(N):
             if x**2 + y**2 < 1.0 - 1e-9:
                 wspolrzedne_na_id[(i, j)] = licznik_id
                 id_na_wspolrzedne[licznik_id] = (i, j)
-
                 licznik_id += 1
 
     return wspolrzedne_na_id, id_na_wspolrzedne, h
 
-def buduj_i_rozwiaz_uklad(wspolrzedne_na_id, id_na_wspolrzedne, h):
+
+def buduj_i_rozwiaz_uklad(wspolrzedne_na_id, id_na_wspolrzedne, h, funkcja):
     M = len(wspolrzedne_na_id)
     A = lil_matrix((M, M))
     B = np.zeros(M)
-
-    def wartosc_brzegowa(x, y): #funkcja harmoniczna
-        return x**2 - y**2
 
     for index in range(M):
         i, j = id_na_wspolrzedne[index]
@@ -39,10 +43,10 @@ def buduj_i_rozwiaz_uklad(wspolrzedne_na_id, id_na_wspolrzedne, h):
         y0 = j * h
 
         kierunki = [
-            (1, 0, 'x', 1),   # Prawo
-            (-1, 0, 'x', -1), # Lewo
-            (0, 1, 'y', 1),   # Góra
-            (0, -1, 'y', -1)  # Dół
+            (1, 0, "x", 1),
+            (-1, 0, "x", -1),
+            (0, 1, "y", 1),
+            (0, -1, "y", -1)
         ]
 
         suma_centralna = 0.0
@@ -57,42 +61,41 @@ def buduj_i_rozwiaz_uklad(wspolrzedne_na_id, id_na_wspolrzedne, h):
             else:
                 if os == "x":
                     x_brzeg = znak * np.sqrt(1.0 - y0**2)
-                    h_prim = abs(x_brzeg - x0)
-                    val_brzeg = wartosc_brzegowa(x_brzeg, y0)
+                    y_brzeg = y0
                 else:
+                    x_brzeg = x0
                     y_brzeg = znak * np.sqrt(1.0 - x0**2)
-                    h_prim = abs(y_brzeg - y0)
-                    val_brzeg = wartosc_brzegowa(x0, y_brzeg)
+
+                h_prim = np.sqrt((x_brzeg - x0)**2 + (y_brzeg - y0)**2)
 
                 if h_prim < 1e-10:
                     h_prim = h
 
-                wsp_sasiada = h / h_prim
-                wsp_centralny = h / h_prim
+                wsp = h / h_prim
 
-                suma_centralna += wsp_centralny
-
-                B[index] += wsp_sasiada * val_brzeg
+                suma_centralna += wsp
+                B[index] += wsp * funkcja(x_brzeg, y_brzeg)
 
         A[index, index] = suma_centralna
 
-    A_csr = A.tocsr()
-    Z = spsolve(A_csr, B)
+    Z = spsolve(A.tocsr(), B)
 
     errors = []
+
     for idx in range(len(Z)):
         i, j = id_na_wspolrzedne[idx]
-        exact = (i * h)**2 - (j * h)**2
+        x = i * h
+        y = j * h
+        exact = funkcja(x, y)
         errors.append(abs(Z[idx] - exact))
 
-    print(f"=== WERYFIKACJA UKŁADU ===")
     print(f"Maksymalny błąd na siatce: {np.max(errors):.2e}")
-    print(f"Średni błąd na siatce: {np.mean(errors):.2e}")
-    print(f"==========================")
+    print(f"Średni błąd na siatce:     {np.mean(errors):.2e}")
 
     return Z
 
-def zapisz_wynik_do_csv(id_na_wspolrzedne, h, Z, nazwa_pliku="wyniki_numeryczne.csv"):
+
+def zapisz_wynik_do_csv(id_na_wspolrzedne, h, Z, nazwa_pliku):
     with open(nazwa_pliku, mode="w", newline="", encoding="utf-8") as plik:
         pisarz = csv.writer(plik)
 
@@ -104,19 +107,35 @@ def zapisz_wynik_do_csv(id_na_wspolrzedne, h, Z, nazwa_pliku="wyniki_numeryczne.
             y = j * h
             z_val = Z[index]
 
-            pisarz.writerow([index, f"{x:.6f}", f"{y:.6f}", f"{z_val:.6f}"])
+            pisarz.writerow([index, f"{x:.6f}", f"{y:.6f}", f"{z_val:.10f}"])
 
-    print("Pomyślnie zapisano dane do pliku")
+    print(f"Zapisano dane do pliku: {nazwa_pliku}")
 
 
 if __name__ == "__main__":
-    for N in [20, 40, 80, 160]:
-        wsp_na_id, id_na_wsp, h = generuj_siatke_i_slowniki(N)
-
+    for nazwa, funkcja in funkcje.items():
         print()
-        print("=" * 40)
-        print("N =", N)
+        print("#" * 60)
+        print("FUNKCJA:", nazwa)
+        print("#" * 60)
 
-        Z = buduj_i_rozwiaz_uklad(wsp_na_id, id_na_wsp, h)
+        for N in [20, 40, 80, 160]:
+            wsp_na_id, id_na_wsp, h = generuj_siatke_i_slowniki(N)
 
-        zapisz_wynik_do_csv(id_na_wsp, h, Z, f"wyniki_N{N}.csv")
+            print()
+            print("=" * 40)
+            print("N =", N)
+
+            Z = buduj_i_rozwiaz_uklad(
+                wsp_na_id,
+                id_na_wsp,
+                h,
+                funkcja
+            )
+
+            zapisz_wynik_do_csv(
+                id_na_wsp,
+                h,
+                Z,
+                f"wyniki_{nazwa}_N{N}.csv"
+            )
